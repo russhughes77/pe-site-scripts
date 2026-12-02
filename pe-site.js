@@ -3798,9 +3798,8 @@ try {
 try {
 (function () {
   var REFRESH_API = 'https://pe-related-answers.pages.dev/api/refresh/live';   // [{path, at}] live on the homepage now
-  var MAX = 2;             // most refreshed cards at once
-  var POSITION = 1;        // 0 = first card; 1 = second
-  var KEY = 'pe-updated-cards-v2';
+  var MAX = 10;            // most refreshed cards at once (v9.4: they behave like normal articles, so more than two can sit in the grid)
+  var KEY = 'pe-updated-cards-v3';
   var KEEP_MS = 5 * 60 * 1000;   // a reader moving between pages doesn't ask again for 5 minutes
   var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
@@ -3812,8 +3811,24 @@ try {
     return fetch(u, { credentials: cred || 'same-origin' }).then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; });
   }
 
-  // Refreshes whose day has come (from the dashboard), each filled in from the article's own data, newest first
-  function recent() {
+  // The day a refresh went back out, in London time, as YYYY-MM-DD (v9.4: this is the date its card shows)
+  function ukDay(ms) {
+    try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); }
+    catch (e) { return new Date(ms).toISOString().slice(0, 10); }
+  }
+  // The day a grid card shows, as YYYY-MM-DD ('' if it can't be read)
+  function cardDay(el) {
+    var t = el.querySelector('time');
+    var dt = t && t.getAttribute('datetime');
+    if (dt && /^\d{4}-\d{2}-\d{2}/.test(dt)) return dt.slice(0, 10);
+    var m = t && /([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})/.exec(t.textContent || '');
+    var mi = m ? MONTHS.indexOf(m[1]) : -1;
+    return mi < 0 ? '' : m[3] + '-' + ('0' + (mi + 1)).slice(-2) + '-' + ('0' + m[2]).slice(-2);
+  }
+
+  // Refreshes whose day has come (from the dashboard), each filled in from the article's own data, newest first.
+  // oldest = the day of the oldest card in the grid: a refresh older than that would have dropped off the page anyway.
+  function recent(oldest) {
     try {
       var o = JSON.parse(sessionStorage.getItem(KEY) || 'null');
       if (o && Date.now() - o.t < KEEP_MS) return Promise.resolve(o.items);
@@ -3821,7 +3836,8 @@ try {
     return getJson(REFRESH_API, 'omit').then(function (d) {
       var live = (d && d.ok && Array.isArray(d.items)) ? d.items.slice() : [];
       live.sort(function (a, b) { return (+b.at || 0) - (+a.at || 0); });
-      live = live.filter(function (x) { return x && typeof x.path === 'string' && x.path.charAt(0) === '/'; }).slice(0, MAX + 2);
+      live = live.filter(function (x) { return x && typeof x.path === 'string' && x.path.charAt(0) === '/'; })
+        .filter(function (x) { return !oldest || ukDay(+x.at || 0) >= oldest; }).slice(0, MAX + 2);
       return Promise.all(live.map(function (x) {
         return getJson(x.path + '?format=json').then(function (j) {
           var i = j && j.item;
@@ -3864,10 +3880,11 @@ try {
     if (ex) ex.innerHTML = a.excerpt ? '<p></p>' : '';
     if (ex && a.excerpt) ex.querySelector('p').textContent = a.excerpt;
     var dt = c.querySelector('time, .summary-metadata-item--date');
-    if (dt && a.pub) {
-      var d = new Date(a.pub);
-      dt.textContent = MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();
-      if (dt.setAttribute) dt.setAttribute('datetime', d.toISOString().slice(0, 10));
+    if (dt && (a.pub || a.at)) {
+      // v9.4 (Mel, 2 Dec 2026): the card shows the day the refresh went back out, not the article's original date
+      var rd = (a.at ? ukDay(a.at) : ukDay(a.pub)).split('-');
+      dt.textContent = MONTHS[+rd[1] - 1] + ' ' + (+rd[2]) + ', ' + rd[0];
+      if (dt.setAttribute) dt.setAttribute('datetime', rd.join('-'));
     }
     // Picture: rebuilt the way the blank-card fix builds one, so lazy loading can't keep the template's
     var old = c.querySelector('.summary-thumbnail-outer-container');
@@ -3899,30 +3916,40 @@ try {
     var grid = document.querySelector('#container-content .sqs-block-summary-v2');
     var first = grid && grid.querySelector('.summary-item');
     if (!first || grid.querySelector('.pe-updated-card')) return;
-    recent().then(function (items) {
+    var list = first.parentNode;
+    var cards = Array.prototype.slice.call(list.querySelectorAll('.summary-item'));
+    var days = cards.map(cardDay);
+    var oldest = days.filter(Boolean).sort()[0] || '';
+    recent(oldest).then(function (items) {
       if (!items.length || grid.querySelector('.pe-updated-card')) return;
       var have = {};
       Array.prototype.forEach.call(grid.querySelectorAll('.summary-item .summary-title a, .summary-item a.summary-title-link'), function (x) {
         have[path(x.getAttribute('href'))] = 1;
       });
       css();
-      var list = first.parentNode;
-      var at = list.querySelectorAll('.summary-item')[POSITION] || null;
-      // Keep the grid at the number Squarespace was set to (18): each refreshed card added at the top
-      // pushes the oldest card off the end, so the last row stays full (26 Nov 2026)
+      // v9.4 (Mel, 2 Dec 2026): a refresh is treated like a normal article. It takes its place in the grid by the day it
+      // went back out (ahead of anything else from that day, so it leads on its day) and stays until newer articles push
+      // it down and off, instead of vanishing after 24 hours.
       var before = list.querySelectorAll('.summary-item').length;
       var added = 0;
-      items.filter(function (a) { return !have[a.p]; }).slice(0, MAX).forEach(function (a) {
+      items.filter(function (a) { return !have[a.p]; }).sort(function (a, b) { return b.at - a.at; }).slice(0, MAX).forEach(function (a) {
+        var day = ukDay(a.at || a.pub), at = null;
+        var now = Array.prototype.slice.call(list.querySelectorAll('.summary-item'));
+        for (var k = 0; k < now.length; k++) {
+          var cd = cardDay(now[k]);
+          if (cd && cd <= day) { at = now[k]; break; }
+        }
+        if (!at) return;   // older than everything in the grid: it would have dropped off the page already
         list.insertBefore(card(first, a), at);
         added++;
       });
       if (added) {
+        // Keep the grid at the number Squarespace was set to (18): the oldest plain cards come off the end
         var all = Array.prototype.slice.call(list.querySelectorAll('.summary-item'));
-        while (added > 0 && all.length > before) {
+        while (all.length > before) {
           var last = all.pop();
           if (last.classList.contains('pe-updated-card')) continue;
           last.parentNode.removeChild(last);
-          added--;
         }
       }
       setTimeout(function () { try { window.dispatchEvent(new Event('resize')); } catch (e) {} }, 60);
