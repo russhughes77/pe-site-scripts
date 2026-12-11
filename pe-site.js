@@ -2956,14 +2956,14 @@ try {
 (function () {
   var C = {
     tag: 'Hero',                      // the tag that puts an article in the hero (any capitals)
-    max: 5,                           // tagged articles to add after the hand-made slides
+    max: 0,                           // tagged articles to add after the hand-made slides. 0 = none (Christmas prize draw, 11 Dec 2026 to 5 Jan 2027). Normal is 5.
     manualFirst: true,                // true: hand-made slides first, then tagged. false: tagged first
     blog: '/production-expert-1',     // the blog the tagged articles come from
     minWidth: 1500,                   // px; narrower tagged pictures are skipped (same number in the checks)
     swapDelay: 1500,                  // ms after a slide change before the hidden slides are swapped, so a
                                       // slide is never changed while it is still fading out
     oneSlideEvery: 6000,              // ms between slides when the gallery has only one slide
-    key: 'pe-hero-v2',                // this browser's copy of the last tagged list, for an instant start
+    key: 'pe-hero-v3',                // this browser's copy of the last tagged list, for an instant start
     json: 'https://russhughes77.github.io/pe-site-scripts/heroes.json',   // v9.1: the short list a daily job keeps
     jsonMaxAgeDays: 3,                // older than this, the job is presumed stopped and the blog feed is used
     base: 'https://russhughes77.github.io/pe-site-scripts/',   // v9.2: where the job's lean pictures (heroes/…) live
