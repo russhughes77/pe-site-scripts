@@ -4408,6 +4408,62 @@ try {
 
 
 /* ================================================================
+ * Production Expert: tidy card rows on the Deals and Win pages (v9.12, 16 Dec 2026)
+ * Mel spotted that as deals are removed from the Deals page the rows came out wonky, with gaps where
+ * cards used to be and rows of one or two cards.
+ * Cause: Squarespace lays the cards out as floats and works out where each row starts (clear:left on
+ * every third card) by counting every card, including the expired ones this site hides. A hidden card
+ * still uses up a place in that count, so the visible cards fall into short rows and uneven gaps.
+ * The fix: on these two pages the list becomes a wrapping flex row, so only the cards that are
+ * actually showing take part and they fill each row left to right. Card widths (Squarespace's own
+ * inline 32.7485%, three across) and the 10px gap are unchanged, so nothing looks different when
+ * every card is showing. It works for every number of cards, so nobody has to do anything when a
+ * deal expires or a new one is added.
+ * - Pages: /deals and /win (competitions end too). Add a path to PAGES to cover another listing page.
+ * - All screen sizes: gaps appear on phones and tablets too, wherever a card is hidden.
+ * - Cards are not given a background or padding (that is the homepage's grey-card look, v4.5).
+ * - The homepage already has this fix, as part of the grey homepage section above.
+ * - Leaves the Squarespace editor alone.
+ * Roll back to v9.11 (ad65b98).
+ * ================================================================ */
+try {
+(function () {
+  var PAGES = ['/deals', '/win'];                 // listing pages that hide expired cards
+
+  try { if ((window.top !== window && !window.PE_FC_PREVIEW)) return; } catch (e) { return; }   // the editor
+
+  // The list is the row; each card keeps Squarespace's width but loses its float, clear and margins,
+  // which are the parts that count hidden cards. The gap comes from the row instead
+  // (0.877193% is the same gap Squarespace used, 10px on a 1140px column).
+  var L = 'body.pe-tidy-cards #container-content .summary-item-list';
+  var CSS =
+    L + '{display:flex !important;flex-wrap:wrap !important;align-items:flex-start !important;' +
+      'column-gap:0.877193% !important;row-gap:10px !important;margin-bottom:0 !important}' +
+    L + '::before,' + L + '::after{display:none !important}' +   // the old float clearer would take a slot
+    L + ' > .summary-item{float:none !important;clear:none !important;margin:0 !important}';
+
+  function onPage() {
+    var p = location.pathname.replace(/\/+$/, '') || '/';
+    return PAGES.indexOf(p) > -1;
+  }
+
+  function run() {
+    if (!document.body) return;
+    // Mark the page once; the rule only applies where the marker is, so other pages are untouched
+    document.body.classList.toggle('pe-tidy-cards', onPage());
+    if (!onPage() || document.getElementById('pe-tidy-cards-css')) return;
+    var st = document.createElement('style');
+    st.id = 'pe-tidy-cards-css';
+    st.textContent = CSS;
+    document.head.appendChild(st);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+  addEventListener('mercury:load', run);   // Squarespace's page changes without a full reload
+})();
+} catch (e) { if (window.console) console.warn('Production Expert script failed: tidy card rows on Deals and Win', e); }
+
+/* ================================================================
  * Production Expert: placement for the top-of-article boxes
  * Puts the partner label, read time badge and contents box in one fixed order:
  * - If the article body opens with a hero image (with or without short notes above it),
