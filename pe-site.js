@@ -2956,7 +2956,7 @@ try {
 (function () {
   var C = {
     tag: 'Hero',                      // the tag that puts an article in the hero (any capitals)
-    max: 0,                           // tagged articles to add after the hand-made slides. 0 = none (Christmas prize draw, 11 Dec 2026 to 5 Jan 2027). Normal is 5.
+    max: 5,                           // tagged articles to add after the hand-made slides (newest first). 0 = none.
     manualFirst: true,                // true: hand-made slides first, then tagged. false: tagged first
     blog: '/production-expert-1',     // the blog the tagged articles come from
     minWidth: 1500,                   // px; narrower tagged pictures are skipped (same number in the checks)
